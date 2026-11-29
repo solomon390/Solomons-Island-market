@@ -1,0 +1,35 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import hre from 'hardhat';
+
+const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
+try{process.loadEnvFile(path.join(root,'.env'));}catch(e){if(e.code!=='ENOENT')throw e;}
+const env=process.env;
+if((env.EVM_NETWORK||'sepolia')!=='sepolia')throw new Error('This deployment command is Sepolia-only.');
+if(env.EVM_CONTRACT_ADDRESS)throw new Error('EVM_CONTRACT_ADDRESS is already configured. Refusing to create an unintended replacement ledger.');
+const [deployer]=await hre.ethers.getSigners();
+if(!deployer)throw new Error('Configure EVM_DEPLOYER_PRIVATE_KEY or EVM_RELAYER_PRIVATE_KEY in .env.');
+const relayerKey=env.EVM_RELAYER_PRIVATE_KEY;
+if(!/^(?:0x)?[a-f0-9]{64}$/i.test(relayerKey||''))throw new Error('Configure a valid EVM_RELAYER_PRIVATE_KEY in .env.');
+const relayer=new hre.ethers.Wallet(relayerKey.startsWith('0x')?relayerKey:'0x'+relayerKey).address;
+const admin=env.EVM_ADMIN_ADDRESS?hre.ethers.getAddress(env.EVM_ADMIN_ADDRESS):deployer.address;
+const network=await hre.ethers.provider.getNetwork();
+if(network.chainId!==11155111n)throw new Error('The selected Hardhat network is not Sepolia.');
+const balance=await hre.ethers.provider.getBalance(deployer.address);
+if(balance===0n)throw new Error('The deployer has no Sepolia ETH. Fund it before deploying.');
+const factory=await hre.ethers.getContractFactory('SolomonIslandEconomy');
+const block=await hre.ethers.provider.getBlock('latest');
+const baseFee=block?.baseFeePerGas??0n;
+const priority=2n;
+const contract=await factory.deploy(admin,relayer,{maxFeePerGas:baseFee*2n+priority,maxPriorityFeePerGas:priority,type:2});
+await contract.waitForDeployment();
+const address=await contract.getAddress();
+const transaction=contract.deploymentTransaction();
+const receipt=await transaction.wait(1);
+const record={network:'sepolia',chainId:11155111,contractAddress:address,contractId:address,admin,relayer,deployer:deployer.address,deploymentTransaction:transaction.hash,blockNumber:receipt.blockNumber,deployedAt:new Date().toISOString(),sourceVerified:false};
+fs.mkdirSync(path.join(root,'.deployments'),{recursive:true});
+fs.writeFileSync(path.join(root,'.deployments','sepolia.json'),JSON.stringify(record,null,2)+'\n');
+console.log('Deployed SolomonIslandEconomy to Sepolia:',address);
+console.log('Deployment transaction:',transaction.hash);
+console.log('Set EVM_CONTRACT_ADDRESS='+address+' in the private server environment, then run npm run contract:verify.');

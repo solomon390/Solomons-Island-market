@@ -1,0 +1,28 @@
+{
+  "at": "2026-11-14T07:11:43.792Z",
+  "scope": "Unmodified local development API clock; actual seven-day preview via normal UI, no intercepted clock values",
+  "seen": {
+    "Day": {
+      "hour": 7.819999999999979,
+      "seconds": 0,
+      "night": 0
+    },
+    "Dusk": {
+      "hour": 19.322857142857398,
+      "seconds": 4,
+      "night": 1
+    },
+    "Night": {
+      "hour": 22.322857142858133,
+      "seconds": 5.2,
+      "night": 1
+    },
+    "Dawn": {
+      "hour": 6.048571428573937,
+      "seconds": 16.4,
+      "night": 0.5899051060778389
+    }
+  },
+  "previewFinished": true,
+  "errors": []
+}

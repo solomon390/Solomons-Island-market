@@ -1,0 +1,51 @@
+{
+  "name": "aftermarket-supply-and-survival",
+  "version": "0.7.0",
+  "description": "AFTERMARKET: a persistent island economy on Supabase and Ethereum Sepolia",
+  "private": true,
+  "scripts": {
+    "test": "node scripts/test.cjs",
+    "test:contract": "node --test test/economy.test.cjs",
+    "lint": "node scripts/check.cjs",
+    "build": "node scripts/build.cjs",
+    "prestart": "npm run build",
+    "start": "node server/index.cjs",
+    "serve": "npm start",
+    "contract:build": "node scripts/build-contract.cjs",
+    "contract:deploy": "hardhat run scripts/deploy-contract.mjs --network sepolia",
+    "contract:verify": "hardhat run scripts/verify-contract.cjs --network sepolia",
+    "sepolia:preflight": "node scripts/sepolia-preflight.cjs",
+    "sepolia:items": "node scripts/onchain-items.cjs",
+    "sepolia:migrate": "node scripts/migrate-sepolia.cjs",
+    "verify:live": "node scripts/verify-live-game.cjs",
+    "db:check": "node scripts/db-check.cjs",
+    "db:migrate": "node scripts/migrate.cjs",
+    "db:verify": "node scripts/verify-database.cjs",
+    "demo:check": "node scripts/demo-check.cjs",
+    "demo:retention": "node scripts/retention-check.cjs",
+    "settlement:drain": "node scripts/settlement-drain.cjs",
+    "email:configure": "node scripts/configure-email.cjs",
+    "email:configure:apply": "node scripts/configure-email.cjs --apply",
+    "email:templates": "node scripts/email-templates.cjs",
+    "email:templates:apply": "node scripts/email-templates.cjs --apply"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.0",
+    "ethers": "^6.17.0",
+    "postgres": "^4.1.0",
+    "three": "^0.128.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.15",
+    "@nomicfoundation/hardhat-ethers": "^3.1.3",
+    "@nomicfoundation/hardhat-verify": "^2.1.4",
+    "@openzeppelin/contracts": "^5.6.1",
+    "esbuild": "^0.28.2",
+    "hardhat": "^2.29.2",
+    "jsdom": "^26.1.0"
+  },
+  "license": "MIT"
+}

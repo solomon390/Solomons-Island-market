@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: SOLOMON'S ISLAND MARKET
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node server/index.cjs
+    healthCheckPath: /api/health
+    numInstances: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.22.2
+      - key: GAME_MODE
+        value: connected
+      - key: APP_ORIGIN
+        sync: false
+      - key: HOST
+        value: 0.0.0.0
+      - key: EVM_NETWORK
+        value: sepolia
+      - key: EVM_SETTLEMENT_ENABLED
+        value: "true"
+      - key: SEPOLIA_RPC_URL
+        value: https://ethereum-sepolia-rpc.publicnode.com
+      - key: EVM_FALLBACK_RPC_URL
+        sync: false
+      - key: EVM_CONTRACT_ADDRESS
+        value: 0x1DCc53Ed7286c818DF071CE54202D7350d0263Db
+      - key: EVM_RELAYER_PRIVATE_KEY
+        sync: false
+      - key: EVM_WALLET_MASTER_KEY
+        sync: false
+      - key: EVM_CONFIRMATIONS
+        value: "1"
+      - key: EVM_CONFIRMATION_TIMEOUT_MS
+        value: "120000"
+      - key: DATABASE_TRANSPORT
+        value: rest
+      - key: DEMO_GUEST_ENABLED
+        value: "true"
+      - key: DEMO_GUEST_DAILY_LIMIT
+        value: "200"
+      - key: SUPABASE_URL
+        value: https://prjtpojzpjnnsmssffpg.supabase.co
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false

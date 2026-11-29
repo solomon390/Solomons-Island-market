@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.tooling/
+.local/
+.deployments/
+artifacts/
+cache/
+.tmp_*
+.trae-html-share-packages/
+contracts/**/target/
+game/client.bundle.js
+supabase/.temp/
+*.log
