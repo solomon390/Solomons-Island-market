@@ -21,6 +21,23 @@ const worlds=new Map(),tokens=new Map(),limits=new Map(),guestEntries=new (requi
 // In-memory wallet challenge store (dev-mode safe; rotated every 5 minutes by cleanup).
 // Address is normalized to lowercase; value is { nonce, until }.
 const walletChallenges=new Map();
+// Wallet sessions are signed bearer tokens so they survive a Render restart or
+// spin-down instead of living only in this process's memory.
+const walletTokenPattern=/^wallet-([A-Za-z0-9_-]+)\.([a-f0-9]{64})$/;
+const walletSessionSecret=()=>env.EVM_WALLET_MASTER_KEY||env.SUPABASE_SECRET_KEY||'aftermarket-development-wallet-session';
+function signWalletToken(user){
+  const payload=Buffer.from(JSON.stringify({id:user.id,address:user.address,exp:Date.now()+7*86400000})).toString('base64url');
+  const mac=crypto.createHmac('sha256',walletSessionSecret()).update(payload).digest('hex');
+  return `wallet-${payload}.${mac}`;
+}
+function readWalletToken(token){
+  const match=walletTokenPattern.exec(token);if(!match)return null;
+  const mac=crypto.createHmac('sha256',walletSessionSecret()).update(match[1]).digest('hex');
+  if(mac.length!==match[2].length||!crypto.timingSafeEqual(Buffer.from(mac),Buffer.from(match[2])))return null;
+  let data;try{data=JSON.parse(Buffer.from(match[1],'base64url').toString('utf8'));}catch{return null;}
+  if(!data||typeof data.id!=='string'||!Number.isFinite(data.exp)||data.exp<Date.now())return null;
+  return {id:data.id,address:data.address};
+}
 const {MerchantAgent,MERCHANTS}=require('./merchant-agent.cjs'),merchantAgent=new MerchantAgent(env);
 async function runMerchant(user,w,id,question){
   if(w.agentBusy||w.demoUntil>Date.now())throw fail('Merchant is busy. Try after the economy preview.',429);
@@ -44,16 +61,11 @@ async function body(req){let text='';for await(const b of req){text+=b;if(text.l
 async function authenticated(req){
   if(!store.ready||!chain.ready)throw fail('The configured authentication, database or settlement service is not ready.',503);
   const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];if(!token)throw fail('Sign in to play.',401);
+  // Stateless wallet tokens are verified in-process; they never touch Supabase
+  // Auth because the browser signed them with its own wallet key.
+  if(walletTokenPattern.test(token)){const walletUser=readWalletToken(token);if(!walletUser)throw fail('Session expired. Connect your wallet again.',401);return walletUser;}
   const key=crypto.createHash('sha256').update(token).digest('hex');let cached=tokens.get(key);
-  if(!cached||cached.until<Date.now()){
-    // Wallet tokens carry the signed-in user directly in our in-memory token
-    // cache (we put it there inside /api/wallet/connect). Never ask Supabase
-    // or the DevelopmentStore to validate a wallet token — they don't know
-    // about it and would 401.
-    if(/^wallet-[a-f0-9]{32}$/.test(token)){const knownUser=tokens.get(key);if(!knownUser)throw fail('Session expired. Connect your wallet again.',401);cached={user:knownUser.user,until:knownUser.until||Date.now()+30000};}
-    else{const user=await store.user(token);cached={user,until:Date.now()+30000};}
-    tokens.set(key,cached);
-  }
+  if(!cached||cached.until<Date.now()){const user=await store.user(token);cached={user,until:Date.now()+30000};tokens.set(key,cached);}
   return cached.user;
 }
 async function getWorld(user,{fresh=false}={}){
@@ -111,14 +123,12 @@ const server=http.createServer(async(req,res)=>{
         let signer;try{signer=ethers.verifyMessage(message,signature);}catch{throw fail('Signature could not be verified.',400);}
         if(signer.toLowerCase()!==address)throw fail('Signature does not match the wallet address.',400);
         walletChallenges.delete(address); // one-time use
-        // Mint a session token scoped to this wallet address.
-        const sessionToken='wallet-'+crypto.randomBytes(16).toString('hex');
-        tokens.set(crypto.createHash('sha256').update(sessionToken).digest('hex'),{user:{id:'wallet:'+address,address},until:Date.now()+30000});
-        if(!worlds.has('wallet:'+address)){
-          const promise=(async()=>{const saved=await store.load('wallet:'+address);return{game:world(saved?.snapshot),revision:saved?.revision||0,balances:saved?.chain_balances||{},commands:saved?.snapshot?.commands||[],wallTimestamp:saved?.snapshot?.wallTimestamp||Date.now(),lastSeen:Date.now(),lastSave:Date.now(),movement:{x:0,z:0,at:0},busy:false,queue:Promise.resolve(),demoUntil:0,ruleClock:0,events:[],sequence:0,catchingUp:false,progress:0};})();
-          worlds.set('wallet:'+address,promise);
-        }
-        return json(res,200,{access_token:sessionToken,wallet:address,expiresIn:3600});
+        // Map the external wallet to a managed in-game identity. Connected
+        // Supabase islands need a real uuid user; development mode keeps the
+        // local wallet-scoped id.
+        const walletUser=store.walletUser?{id:await store.walletUser(address),address}:{id:'wallet:'+address,address};
+        await getWorld(walletUser);
+        return json(res,200,{access_token:signWalletToken(walletUser),wallet:address,expiresIn:604800});
       }
       // --------------------------------------------------------------------
       if(route==='/api/health'&&req.method==='GET')return json(res,200,{ok:true,configured:store.ready&&chain.ready,network:chain.publicConfig().network});

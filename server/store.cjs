@@ -1,9 +1,33 @@
 'use strict';
+const crypto=require('node:crypto');
 const {createClient}=require('@supabase/supabase-js');
 class Store {
   constructor(env){
     this.ready=Boolean(env.SUPABASE_URL&&env.SUPABASE_PUBLISHABLE_KEY&&(env.SUPABASE_SECRET_KEY||env.DATABASE_URL));
+    this.walletIds=new Map();
     if(this.ready){this.db=createClient(env.SUPABASE_URL,env.SUPABASE_SECRET_KEY||env.SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});if(env.DATABASE_URL&&env.DATABASE_TRANSPORT!=='rest')this.sql=require('../db.js');}
+  }
+  // Wallet sign-in must map to a real Supabase Auth user because every game
+  // table keys on a uuid column referencing auth.users. The external MetaMask
+  // address is only used to recover the signer; gameplay identity stays a
+  // managed in-game account.
+  async walletUser(address){
+    const cached=this.walletIds.get(address);
+    if(cached)return cached;
+    if(!this.db)throw Object.assign(new Error('Wallet sign-in needs the configured Supabase service.'),{status:503});
+    const admin=this.db.auth.admin,email=`wallet-${address.slice(2)}@wallet.aftermarket.invalid`;
+    for(let page=1;page<=10;page++){
+      const {data,error}=await admin.listUsers({page,perPage:1000});
+      if(error)throw Object.assign(new Error('Wallet sign-in is temporarily unavailable. Please retry.'),{status:503});
+      const found=data.users.find(user=>user.email===email);
+      if(found){this.walletIds.set(address,found.id);return found.id;}
+      if(data.users.length<1000)break;
+    }
+    const password=crypto.randomBytes(32).toString('base64url');
+    const {data,error}=await admin.createUser({email,password,email_confirm:true,app_metadata:{aftermarket_wallet:address}});
+    if(error||!data?.user?.id)throw Object.assign(new Error('Your wallet island could not be prepared. Please retry.'),{status:503});
+    this.walletIds.set(address,data.user.id);
+    return data.user.id;
   }
   async user(token){const {data,error}=await this.db.auth.getUser(token);if(error||!data.user)throw Object.assign(new Error('Please sign in again.'),{status:401});return data.user;}
   async load(id){if(this.sql)return(await this.sql`select * from public.game_saves where user_id=${id} limit 1`)[0]||null;const {data,error}=await this.db.from('game_saves').select('*').eq('user_id',id).maybeSingle();if(error)throw error;return data;}

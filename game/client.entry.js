@@ -22,6 +22,11 @@ let disposed=false,syncTimer,configReadyAt=0,guestRequestId=null,authSubscribed=
 function guestTicket(){if(guestRequestId)return guestRequestId;try{guestRequestId=sessionStorage.getItem('aftermarket-guest-entry');}catch{}if(!/^[a-f0-9-]{36}$/i.test(guestRequestId||''))guestRequestId=crypto.randomUUID();try{sessionStorage.setItem('aftermarket-guest-entry',guestRequestId);}catch{}return guestRequestId;}
 const snapshotOrder=new GameSync.SnapshotOrder();
 N.diagnostics={syncLatencyMs:[],applyMs:[],ignoredSnapshots:0,authoritativePositionWrites:0,maxConcurrentStateRequests:0};
+// Wallet sign-in only proves address ownership with a free message signature.
+// The bearer token is kept locally so a reload resumes the same island.
+const walletAuth=()=>({auth:{signOut:async()=>{session=null;}}});
+const storedWalletToken=()=>{try{return localStorage.getItem('aftermarket-wallet-token')||'';}catch{return '';}};
+const clearWalletToken=()=>{try{localStorage.removeItem('aftermarket-wallet-token');}catch{}};
 
 const shell=document.createElement('div');shell.id='game-shell';shell.innerHTML=`
   <header class="am-topbar"><a class="am-brand" href="/" aria-label="Solomon's Island Market home"><img class="am-mark" src="/assets/aftermarket-mark.svg" alt="" width="34" height="34"><span>SOLOMON'S ISLAND<small>MARKET · SUPPLY & SURVIVAL</small></span></a>
@@ -144,18 +149,18 @@ $('am-menu').addEventListener('click',()=>{navigation.setMap(false,{focus:false}
 Bus.on('chain:inspect',()=>{$('am-menu').click();$('am-inventory').scrollIntoView({block:'start',behavior:'smooth'});});
 $('am-guide').addEventListener('click',()=>{const [x,z]=$('am-guide').dataset.target.split(',').map(Number);navigation.setWaypoint(x,z,'Your next objective');});
 $('am-demo').addEventListener('click',()=>N.command(N.demo?.active?'demoStop':'demoStart'));
-$('am-signout').addEventListener('click',async()=>{N.blocked=true;N.movement={x:0,z:0};try{await api('sync',{x:0,z:0});await auth.auth.signOut();location.reload();}catch(e){toast(e.message);}});
+$('am-signout').addEventListener('click',async()=>{N.blocked=true;N.movement={x:0,z:0};try{await api('sync',{x:0,z:0});await auth.auth.signOut();clearWalletToken();location.reload();}catch(e){toast(e.message);}});
 function doReset(){
  if(!confirm('Wipe your island and start a fresh one? All cash, inventory, progress and world state will be deleted. This cannot be undone.'))return;
  fetch('/api/reset',{method:'POST',headers:{'Content-Type':'application/json','Authorization':session?.access_token?'Bearer '+session.access_token:undefined}}).catch(()=>{}).finally(()=>{
-  try{localStorage.removeItem('aftermarket-dev-player');localStorage.removeItem('aftermarket-wallet');}catch(_){}
+  try{localStorage.removeItem('aftermarket-dev-player');localStorage.removeItem('aftermarket-wallet');localStorage.removeItem('aftermarket-wallet-token');}catch(_){}
   session=null;location.reload();
  });
 }
 $('am-reset').addEventListener('click',doReset);
 $('am-reset-welcome')?.addEventListener('click',()=>{
  if(!confirm('Wipe any existing local island and start a fresh one? This clears your saved progress on this computer.'))return;
- try{localStorage.removeItem('aftermarket-dev-player');localStorage.removeItem('aftermarket-wallet');}catch(_){}
+ try{localStorage.removeItem('aftermarket-dev-player');localStorage.removeItem('aftermarket-wallet');localStorage.removeItem('aftermarket-wallet-token');}catch(_){}
  location.reload();
 });
 $('am-login').addEventListener('submit',async ev=>{ev.preventDefault();if(isDevelopment||!auth)return;const button=$('am-login-button');button.disabled=true;const {error}=await auth.auth.signInWithOtp({email:$('am-email').value,options:{emailRedirectTo:location.origin}});$('am-login-status').textContent=error?error.message:'Check your email. Your sign-in link brings you back to the island.';button.disabled=false;});
@@ -210,12 +215,12 @@ $('am-metamask').addEventListener('click',async()=>{
   text('am-login-status','Fetching server challenge…');
   const {nonce,statement}=await GameHTTP.requestJSON('/api/wallet/nonce',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address})},10000);
   const message=["Solomon's Island Market wants you to sign in with your Ethereum account:",address,'',statement,'URI: '+location.origin,'Version: 1','Nonce: '+nonce,'Issued At: '+new Date().toISOString()].join('\n');
-  text('am-login-status','Please sign the message in MetaMask…');
+  text('am-login-status','Sign the message in MetaMask. It is free: no transaction and no gas.');
   const signature=await eth.request({method:'personal_sign',params:[message,address]});
   text('am-login-status','Verifying signature…');
-  const result=await GameHTTP.requestJSON('/api/wallet/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address,message,signature})},10000);
-  session={access_token:result.access_token};auth={auth:{signOut:async()=>{session=null;}}};
-  try{localStorage.setItem('aftermarket-wallet',result.wallet);}catch(_){}
+  const result=await GameHTTP.requestJSON('/api/wallet/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address,message,signature})},30000);
+  session={access_token:result.access_token};auth=walletAuth();
+  try{localStorage.setItem('aftermarket-wallet',result.wallet);localStorage.setItem('aftermarket-wallet-token',result.access_token);}catch(_){}
   text('am-login-status','Wallet connected. Entering your island…');
   await connect();
  }catch(error){
@@ -234,9 +239,11 @@ async function start(){
       $('am-email').hidden=true;$('am-email').required=false;document.querySelector('label[for="am-email"]').hidden=true;
       $('am-login-button').textContent='Enter development island ↗';$('am-login-status').textContent='Local saved game. No blockchain credentials or real on-chain assets are used.';document.querySelector('.am-login>small').textContent='Your progress is saved on this computer.';
       document.querySelector('.am-chain>p').textContent='Local development inventory. Connect Supabase and Sepolia to enable on-chain assets.';
-      $('am-login').addEventListener('submit',async ev=>{ev.preventDefault();let id=localStorage.getItem('aftermarket-dev-player');if(!id){id=crypto.randomUUID();localStorage.setItem('aftermarket-dev-player',id);}session={access_token:'dev-'+id};auth={auth:{signOut:async()=>{session=null;}}};try{await connect();}catch(e){$('am-login-status').textContent=e.message;}});setConnection('Local development');return;
+      if(storedWalletToken()){session={access_token:storedWalletToken()};auth=walletAuth();setConnection('Connecting…');try{await connect();return;}catch(error){if(error.status===401)clearWalletToken();session=null;}}
+      $('am-login').addEventListener('submit',async ev=>{ev.preventDefault();let id=localStorage.getItem('aftermarket-dev-player');if(!id){id=crypto.randomUUID();localStorage.setItem('aftermarket-dev-player',id);}session={access_token:'dev-'+id};auth=walletAuth();try{await connect();}catch(e){$('am-login-status').textContent=e.message;}});setConnection('Local development');return;
     }
     if(!config.configured){$('am-login-button').disabled=true;$('am-email').disabled=true;setConnection('Island opening soon');$('am-login-status').textContent=location.hostname==='localhost'||location.hostname==='127.0.0.1'?'Setup needed: add Supabase and Sepolia credentials to .env, apply the migration, and restart.':'The island is preparing to open. Please come back soon.';return;}
+    if(storedWalletToken()){session={access_token:storedWalletToken()};auth=walletAuth();setConnection('Connecting…');try{await connect();return;}catch(error){if(error.status===401)clearWalletToken();session=null;auth=null;}}
     if(!auth)auth=createClient(config.supabaseUrl,config.supabaseKey);$('am-guest').hidden=!config.guestEnabled;$('am-google').hidden=!config.googleEnabled;$('am-login-status').textContent='Your progress follows you from one device to the next.';
     if(!authSubscribed){authSubscribed=true;auth.auth.onAuthStateChange((event,next)=>{if(event==='INITIAL_SESSION'||guestSigningIn)return;const previousId=session?.user?.id;session=next;if(next&&(!N.online||previousId&&previousId!==next.user.id))setTimeout(()=>connect().catch(e=>{$('am-login-status').textContent=e.message;}),0);});}
     const epoch=authEpoch,{data,error}=await auth.auth.getSession();if(disposed||epoch!==authEpoch)return;if(error)throw error;session=data.session;
