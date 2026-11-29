@@ -3,7 +3,7 @@ services:
     name: SOLOMON'S ISLAND MARKET
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: node server/index.cjs
     healthCheckPath: /api/health
     numInstances: 1
