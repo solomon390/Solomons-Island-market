@@ -13,7 +13,9 @@ services:
       - key: NODE_VERSION
         value: 22.22.2
       - key: GAME_MODE
-        value: connected
+        value: development
+      - key: ALLOW_PUBLIC_DEVELOPMENT
+        value: "true"
       - key: APP_ORIGIN
         sync: false
       - key: HOST
